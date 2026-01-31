@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="uk">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IBONARIUM — Жива Павутина (v2.2 API Logic)</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #000;
+            color: #d0c8ff;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            /* mix-blend-mode removed for stability, handled in JS */
+        }
+
+        #ui {
+            position: absolute;
+            top: 14px;
+            left: 16px;
+            pointer-events: none;
+            font-size: 0.82em;
+            line-height: 1.38;
+            text-shadow: 0 0 9px #1a0033, 0 0 18px #330066;
+            letter-spacing: 0.3px;
+            opacity: 0.92;
+            user-select: none;
+            z-index: 10;
+        }
+
+        #ui h1 {
+            margin: 0 0 6px 0;
+            font-size: 1.24em;
+            background: linear-gradient(90deg, #7dd3ff, #a78dff, #ff78d2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 1px;
+        }
+
+        .civ-a {
+            color: #5ac8ff;
+            text-shadow: 0 0 10px #5ac8ff;
+        }
+
+        .civ-b {
+            color: #d02b6e;
+            text-shadow: 0 0 12px #d02b6e;
+        }
+
+        .stats,
+        .space-info,
+        .system-status {
+            margin-top: 4px;
+            opacity: 0.9;
+            background: rgba(0, 0, 10, 0.6);
+            padding: 6px 10px;
+            border-radius: 6px;
+            border-left: 2px solid rgba(100, 100, 255, 0.3);
+            backdrop-filter: blur(2px);
+        }
+
+        .space-info div,
+        .stats div,
+        .system-status div {
+            margin: 3px 0;
+        }
+
+        .label {
+            opacity: 0.75;
+            font-size: 0.92em;
+            display: inline-block;
+            min-width: 90px;
+        }
+
+        .value {
+            font-family: monospace;
+            color: #e0d0ff;
+            font-weight: bold;
+        }
+
+        .impact-indicator {
+            font-size: 0.75em;
+            opacity: 0.6;
+            margin-left: 6px;
+            font-style: italic;
+        }
+
+        .launch-info {
+            margin-top: 8px;
+            font-size: 0.74em;
+            opacity: 0.70;
+            line-height: 1.4;
+        }
+
+        .timer {
+            font-family: monospace;
+            letter-spacing: 0.8px;
+            color: #c0b0ff;
+        }
+
+        .status-active {
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .state-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 6px;
+            background: currentColor;
+            box-shadow: 0 0 8px currentColor;
+        }
+
+        .log-container {
+            margin-top: 10px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(100, 100, 255, 0.15);
+            font-family: monospace;
+            font-size: 0.85em;
+            color: rgba(180, 180, 255, 0.7);
+            max-height: 80px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column-reverse;
+        }
+
+        .log-item {
+            margin-bottom: 2px;
+            border-left: 2px solid transparent;
+            padding-left: 4px;
+        }
+
+        @keyframes pulse-red {
+            0% {
+                opacity: 0.5;
+            }
+
+            50% {
+                opacity: 1;
+                text-shadow: 0 0 15px red;
+            }
+
+            100% {
+                opacity: 0.5;
+            }
+        }
+
+        .danger {
+            animation: pulse-red 1.5s infinite;
+            color: #ff5a5a;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="c"></canvas>
+    <div id="ui">
+        <h1>🌌 IBONARIUM <span style="font-size:0.6em; opacity:0.5; vertical-align:middle;">LIVE</span></h1>
+
+        <div class="system-status" style="margin-bottom: 8px;">
+            <div><span class="state-indicator" id="state-dot"></span><span id="system-state"
+                    class="status-active">INITIALIZING...</span></div>
+            <div style="font-size: 0.8em; opacity: 0.8;">
+                Інтеграція даних: <span id="data-integrity">100%</span>
+            </div>
+        </div>
+
+        <div class="space-info">
+            <div><span class="label">Kp Index:</span> <span class="value" id="kp">--</span> <span
+                    class="impact-indicator" id="kp-i">→ jitter</span></div>
+            <div><span class="label">Flares:</span> <span class="value" id="flare">None</span> <span
+                    class="impact-indicator" id="flare-i">→ energy</span></div>
+            <div><span class="label">Wind Speed:</span> <span class="value" id="wind">--</span> <span
+                    class="impact-indicator" id="wind-i">→ drift</span></div>
+            <div><span class="label">Density:</span> <span class="value" id="dens">--</span> <span
+                    class="impact-indicator" id="dens-i">→ fog</span></div>
+            <div><span class="label">Bz Field:</span> <span class="value" id="bz">--</span> <span
+                    class="impact-indicator" id="bz-i">→ polarity</span></div>
+            <div><span class="label">Bt Field:</span> <span class="value" id="bt">--</span> <span
+                    class="impact-indicator" id="bt-i">→ tension</span></div>
+            <div><span class="label">Protons:</span> <span class="value" id="proton">low</span> <span
+                    class="impact-indicator" id="proton-i">→ noise</span></div>
+            <div><span class="label">Electrons:</span> <span class="value" id="electrons">--</span> <span
+                    class="impact-indicator" id="elec-i">→ spark</span></div>
+        </div>
+
+        <div class="stats">
+            <span class="civ-a">Order</span> <span id="pct-a">0.0%</span>  |
+            <span class="civ-b">Flux</span> <span id="pct-b">0.0%</span><br>
+            Nodes: <span id="node-count">0</span> | Edges: <span id="edges">0</span>
+
+            <div class="log-container" id="log">
+                <div class="log-item">Запуск ядра...</div>
+            </div>
+
+            <div class="launch-info">
+                Uptime: <span id="timer" class="timer">00:00:00</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIG & GLOBALS ---
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d', { alpha: false }); // Optimization
+        let w = window.innerWidth;
+        let h = window.innerHeight;
+        canvas.width = w;
+        canvas.height = h;
+
+        const STATE_NAMES = [
+            'VOID (СПОКІЙ)', 'AWAKENING (АКТИВНІСТЬ)',
+            'TURBULENCE (ТУРБУЛЕНТНІСТЬ)', 'GEOMAG STORM (БУРЯ)', 'SINGULARITY (ЕКСТРИМ)'
+        ];
+        const STATE_COLORS = ['#a0a0ff', '#5ac8ff', '#d0a0ff', '#ffbd5a', '#ff5a5a'];
+
+        // Main Data Store
+        const DATA = {
+            kp: 2, flareClass: 'A', windSpeed: 350, density: 4,
+            bz: 0, bt: 5, protonFlux: 0.1, electronFlux: 300,
+            lastUpdate: Date.now()
+        };
+
+        const NODES_COUNT = 380; // Reduced for performance stability
+        const nodes = [];
+        const stars = [];
+
+        // --- 2. LOGGING & UTILS ---
+        function log(msg, type = 'normal') {
+            const c = document.getElementById('log');
+            if (!c) return;
+            const d = document.createElement('div');
+            d.className = 'log-item';
+            d.textContent = `> ${msg}`;
+            if (type === 'alert') d.style.color = '#ffaaaa';
+            if (type === 'good') d.style.color = '#aaffaa';
+            c.prepend(d);
+            if (c.children.length > 5) c.lastElementChild.remove();
+        }
+
+        const startTime = Date.now();
+        setInterval(() => {
+            const diff = Math.floor((Date.now() - startTime) / 1000);
+            const hh = Math.floor(diff / 3600).toString().padStart(2, '0');
+            const mm = Math.floor((diff % 3600) / 60).toString().padStart(2, '0');
+            const ss = (diff % 60).toString().padStart(2, '0');
+            const el = document.getElementById('timer');
+            if (el) el.textContent = `${hh}:${mm}:${ss}`;
+        }, 1000);
+
+        // --- 3. CLASSES ---
+        class Node {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = Math.random() * w;
+                this.y = Math.random() * h;
+                this.vx = (Math.random() - 0.5) * 0.2;
+                this.vy = (Math.random() - 0.5) * 0.2;
+                this.owner = null;
+                this.pulseOffset = Math.random() * Math.PI * 2;
+                this.corruption = 0;
+            }
+            update() {
+                // Physics influenced by Space Weather
+
+                // Wind Force
+                const windForce = Math.max(0, (DATA.windSpeed - 200) * 0.0001);
+                this.vx += windForce;
+
+                // Kp Jitter
+                const jitter = DATA.kp * 0.02;
+                this.vx += (Math.random() - 0.5) * jitter;
+                this.vy += (Math.random() - 0.5) * jitter;
+
+                // Dampening
+                this.vx *= 0.96;
+                this.vy *= 0.96;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap
+                if (this.x > w + 20) this.x = -20;
+                if (this.x < -20) this.x = w + 20;
+                if (this.y > h + 20) this.y = -20;
+                if (this.y < -20) this.y = h + 20;
+            }
+        }
+
+        // --- 4. INIT FUNCTIONS ---
+        function initStars() {
+            stars.length = 0;
+            for (let i = 0; i < 150; i++) {
+                stars.push({
+                    x: Math.random() * w,
+                    y: Math.random() * h,
+                    s: Math.random() * 1.5,
+                    a: Math.random()
+                });
+            }
+        }
+
+        function initNodes() {
+            nodes.length = 0;
+            for (let i = 0; i < NODES_COUNT; i++) {
+                nodes.push(new Node());
+            }
+            // Seed Civs
+            nodes[0].owner = 'A';
+            nodes[1].owner = 'B';
+        }
+
+        function resize() {
+            w = canvas.width = window.innerWidth;
+            h = canvas.height = window.innerHeight;
+            initStars();
+            // We don't reset nodes on resize to keep state
+        }
+        window.addEventListener('resize', resize);
+
+        // Initialize immediately
+        resize();
+        initNodes();
+
+        // --- 5. LOGIC & API ---
+        async function fetchAllData() {
+            try {
+                // Parallel fetch for speed
+                const [kpRes, windRes, magRes, flareRes, protonRes, eleRes] = await Promise.all([
+                    fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json'),
+                    fetch('https://services.swpc.noaa.gov/products/solar-wind/plasma-1-minute.json'),
+                    fetch('https://services.swpc.noaa.gov/products/solar-wind/mag-1-minute.json'),
+                    fetch('https://services.swpc.noaa.gov/json/goes/primary/xray-flares-latest.json'),
+                    fetch('https://services.swpc.noaa.gov/json/goes/primary/integral-protons-1-day.json'),
+                    fetch('https://services.swpc.noaa.gov/json/goes/primary/integral-electrons-1-day.json')
+                ].map(p => p.catch(e => null))); // Catch individual fails
+
+                if (kpRes && kpRes.ok) {
+                    const d = await kpRes.json();
+                    if (d.length) DATA.kp = parseFloat(d[d.length - 1][1]) || 2;
+                }
+                if (windRes && windRes.ok) {
+                    const d = await windRes.json();
+                    if (d.length) {
+                        DATA.density = parseFloat(d[d.length - 1][1]) || DATA.density;
+                        DATA.windSpeed = parseFloat(d[d.length - 1][2]) || DATA.windSpeed;
+                    }
+                }
+                if (magRes && magRes.ok) {
+                    const d = await magRes.json();
+                    if (d.length) {
+                        DATA.bz = parseFloat(d[d.length - 1][3]) || 0;
+                        DATA.bt = parseFloat(d[d.length - 1][6]) || 5;
+                    }
+                }
+                if (flareRes && flareRes.ok) {
+                    const d = await flareRes.json();
+                    if (d.length) DATA.flareClass = d[d.length - 1].current_class || 'A';
+                }
+                if (protonRes && protonRes.ok) {
+                    const d = await protonRes.json();
+                    const p = d.filter(x => x.energy === '>=10 MeV').pop();
+                    if (p) DATA.protonFlux = parseFloat(p.flux);
+                }
+                if (eleRes && eleRes.ok) {
+                    const d = await eleRes.json();
+                    if (d.length) DATA.electronFlux = parseFloat(d[d.length - 1].flux);
+                }
+
+                updateUI();
+                determineState();
+
+            } catch (e) {
+                console.warn("Global Fetch Error", e);
+            }
+        }
+
+        let currentStateIdx = -1;
+        function determineState() {
+            let score = 0;
+            if (DATA.kp >= 4) score++;
+            if (DATA.kp >= 6) score++;
+            if (DATA.windSpeed > 550) score++;
+            if (DATA.bz < -6) score++;
+            if (DATA.flareClass.startsWith('M') || DATA.flareClass.startsWith('X')) score += 2;
+            if (DATA.flareClass.startsWith('X')) score += 4;
+
+            const idx = Math.min(4, score);
+            if (idx !== currentStateIdx) {
+                currentStateIdx = idx;
+                const name = STATE_NAMES[idx];
+                const col = STATE_COLORS[idx];
+                const st = document.getElementById('system-state');
+                const dot = document.getElementById('state-dot');
+                if (st && dot) {
+                    st.textContent = name.split('(')[0];
+                    st.style.color = col;
+                    dot.style.color = col;
+                    log(`STATE: ${name}`, 'alert');
+                }
+            }
+        }
+
+        function updateUI() {
+            const set = (id, val) => { const e = document.getElementById(id); if (e) e.textContent = val; };
+            set('kp', DATA.kp.toFixed(1));
+            set('wind', Math.round(DATA.windSpeed));
+            set('dens', DATA.density.toFixed(1));
+            set('bz', DATA.bz.toFixed(1));
+            set('bt', DATA.bt.toFixed(1));
+            set('flare', DATA.flareClass);
+            set('proton', DATA.protonFlux > 100 ? DATA.protonFlux.toFixed(0) : DATA.protonFlux.toFixed(2));
+            set('electrons', Math.round(DATA.electronFlux));
+        }
+
+        // --- 6. RENDER LOOP ---
+        function loop() {
+            // Safety check
+            if (!w || !h) { requestAnimationFrame(loop); return; }
+
+            const now = Date.now();
+
+            // 1. Clear & Background
+            // Trail effect: High density = Longer trails (less clearing)
+            const clearAlpha = Math.max(0.1, 0.4 - (DATA.density * 0.02));
+            ctx.fillStyle = `rgba(0,0,5,${clearAlpha})`;
+            ctx.fillRect(0, 0, w, h);
+
+            // 2. Nebula (Bz based)
+            // If Bz > 0 (North/Blue), If Bz < 0 (South/Red)
+            const bzInt = Math.min(1, Math.abs(DATA.bz) / 10);
+            const hue = DATA.bz >= 0 ? 210 : 340;
+
+            ctx.globalCompositeOperation = 'screen';
+            // Simple Nebula Gradient
+            const g = ctx.createRadialGradient(w / 2, h / 2, w * 0.1, w / 2, h / 2, w * 0.9);
+            g.addColorStop(0, `hsla(${hue}, 60%, 20%, ${0.1 * bzInt})`);
+            g.addColorStop(1, 'transparent');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, w, h);
+            ctx.globalCompositeOperation = 'source-over';
+
+            // 3. Stars
+            ctx.fillStyle = '#fff';
+            stars.forEach(s => {
+                const twinkle = Math.random() > 0.9 ? 0 : 1;
+                if (twinkle) {
+                    ctx.globalAlpha = s.a;
+                    ctx.beginPath(); ctx.arc(s.x, s.y, s.s, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+            ctx.globalAlpha = 1;
+
+            // 4. Update Nodes & Grow
+            // Growth params based on BZ
+            const aBias = DATA.bz > -2 ? 1.0 + (DATA.bz + 2) / 20 : 0.5; // Order prefers non-negative Bz
+            const bBias = DATA.bz < 2 ? 1.0 + (Math.abs(DATA.bz - 2)) / 20 : 0.5; // Flux prefers negative/chaos
+            const maxDist = 120 + (DATA.bt * 4); // Tension controls reach
+
+            const activeNodes = []; // Optimization: cache active nodes for edge drawing
+
+            nodes.forEach((n, idx) => {
+                n.update();
+
+                if (n.owner) {
+                    activeNodes.push(n);
+
+                    // Growth Randomness
+                    if (Math.random() < 0.005) {
+                        // Try grow
+                        // Find neighbor
+                        // Use simple loop for growth to save CPU
+                        let bestT = null;
+                        let bestD = maxDist;
+
+                        // Check random subset to save CPU
+                        for (let k = 0; k < 10; k++) {
+                            const rid = Math.floor(Math.random() * NODES_COUNT);
+                            const t = nodes[rid];
+                            if (t.owner) continue;
+                            const d = Math.hypot(t.x - n.x, t.y - n.y);
+                            if (d < bestD) { bestD = d; bestT = t; }
+                        }
+
+                        if (bestT) {
+                            let chance = 0.5;
+                            if (n.owner === 'A') chance *= aBias;
+                            if (n.owner === 'B') chance *= bBias;
+                            if (Math.random() < chance) bestT.owner = n.owner;
+                        }
+                    }
+                }
+            });
+
+            // 5. Edges
+            // Only draw edges between ACTIVE nodes
+            // This massively reduces N^2 complexity because active starts low
+
+            // Spark chance for electrons
+            const sparkVal = DATA.electronFlux;
+            const sparkThresh = 0.999 - (sparkVal / 1000000); // 1000 -> 0.998, 10000 -> 0.99
+
+            ctx.lineWidth = 1;
+            let edgeCount = 0;
+
+            for (let i = 0; i < activeNodes.length; i++) {
+                const n1 = activeNodes[i];
+                for (let j = i + 1; j < activeNodes.length; j++) {
+                    const n2 = activeNodes[j];
+
+                    const dx = n1.x - n2.x;
+                    const dy = n1.y - n2.y;
+                    if (Math.abs(dx) > maxDist || Math.abs(dy) > maxDist) continue;
+
+                    const d = Math.hypot(dx, dy);
+                    if (d < maxDist) {
+                        const alpha = 1 - (d / maxDist);
+
+                        let stroke;
+                        // Spark?
+                        if (sparkVal > 1000 && Math.random() > sparkThresh) {
+                            stroke = '#fff';
+                            ctx.lineWidth = 2; // Spark flash
+                        } else {
+                            ctx.lineWidth = alpha * 1.5;
+                            if (n1.owner === n2.owner) {
+                                // Civ color
+                                const h = n1.owner === 'A' ? 200 : 330;
+                                stroke = `hsla(${h}, 80%, 60%, ${alpha * 0.4})`;
+                            } else {
+                                // Conflict
+                                stroke = `rgba(255,255,255,${alpha * 0.2})`;
+                            }
+                        }
+
+                        ctx.strokeStyle = stroke;
+                        ctx.beginPath();
+                        ctx.moveTo(n1.x, n1.y);
+                        ctx.lineTo(n2.x, n2.y);
+                        ctx.stroke();
+                        edgeCount++;
+                    }
+                }
+            }
+            const elEdges = document.getElementById('edges');
+            if (elEdges) elEdges.textContent = edgeCount;
+
+            // 6. Draw Nodes
+            nodes.forEach(n => {
+                if (!n.owner) {
+                    // Faint dust
+                    if (Math.random() > 0.95) { // Optimization: only draw some dust
+                        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+                        ctx.fillRect(n.x, n.y, 1, 1);
+                    }
+                    return;
+                }
+
+                // Pulse based on Flare
+                let speed = 0.003;
+                if (DATA.flareClass.startsWith('M')) speed = 0.01;
+
+                const pulse = Math.sin(now * speed + n.pulseOffset);
+                const r = 2 + pulse;
+
+                ctx.fillStyle = n.owner === 'A' ? '#5ac8ff' : '#d02b6e';
+
+                // Glow
+                ctx.shadowBlur = 8;
+                ctx.shadowColor = ctx.fillStyle;
+
+                ctx.beginPath();
+                ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+
+            // 7. Stats
+            const tot = activeNodes.length || 1;
+            const ca = activeNodes.filter(n => n.owner === 'A').length;
+            const cb = activeNodes.filter(n => n.owner === 'B').length;
+
+            const epa = document.getElementById('pct-a');
+            const epb = document.getElementById('pct-b');
+            const enc = document.getElementById('node-count');
+
+            if (epa) epa.textContent = (ca / nodes.length * 100).toFixed(1) + '%';
+            if (epb) epb.textContent = (cb / nodes.length * 100).toFixed(1) + '%';
+            if (enc) enc.textContent = activeNodes.length;
+
+            requestAnimationFrame(loop);
+        }
+
+        // Boot
+        fetchAllData();
+        setInterval(fetchAllData, 60000);
+        log('Система готова (Rollback v2.2)', 'good');
+        requestAnimationFrame(loop);
+
+    </script>
+</body>
+
+</html>
